@@ -30,6 +30,13 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+          
+      - name: Debug Docker Hub credentials
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "Username: ${{ secrets.DOCKERHUB_USERNAME }}"
+          echo "Token length: ${{ secrets.DOCKERHUB_TOKEN | length }}"
+          echo "Token prefix: ${{ secrets.DOCKERHUB_TOKEN | substring(0, 10) }}"  
 
       - name: Extract metadata for Backend
         id: meta-backend
