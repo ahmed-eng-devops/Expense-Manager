@@ -22,7 +22,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # Needed for GitLeaks to scan full history
+          fetch-depth: 0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -74,17 +74,17 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # ========== SECURITY: GITLEAKS (scans repo) ==========
+      # ========== SECURITY: GITLEAKS ==========
       - name: Run GitLeaks
         uses: gitleaks/gitleaks-action@v2
 
-      # ========== SECURITY: TRIVY (scans built images) ==========
+      # ========== SECURITY: TRIVY ==========
       - name: Run Trivy on Backend
         if: github.event_name != 'pull_request'
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
-          image-ref: ${{ fromJSON(steps.meta-backend.outputs.json).tags[0] }}
+          scan-ref: '${{ env.BACKEND_IMAGE }}:${{ fromJSON(steps.meta-backend.outputs.json).tags[0] }}'
           format: 'sarif'
           output: 'trivy-backend.sarif'
           severity: 'CRITICAL,HIGH'
@@ -95,22 +95,51 @@ jobs:
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
-          image-ref: ${{ fromJSON(steps.meta-frontend.outputs.json).tags[0] }}
+          scan-ref: '${{ env.FRONTEND_IMAGE }}:${{ fromJSON(steps.meta-frontend.outputs.json).tags[0] }}'
           format: 'sarif'
           output: 'trivy-frontend.sarif'
           severity: 'CRITICAL,HIGH'
           ignore-unfixed: true
 
-      - name: Upload Trivy Backend Results to Github Security
+      - name: Upload Trivy Backend Results
         if: github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: 'trivy-backend.sarif'
           category: 'backend-image'
 
-      - name: Upload Trivy Frontend Results to Github Security
+      - name: Upload Trivy Frontend Results
         if: github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: 'trivy-frontend.sarif'
           category: 'frontend-image'
+
+  deploy:
+    needs: build-and-push
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set image tag
+        run: echo "TAG=sha-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Deploy to EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          scp -i ~/.ssh/deploy_key docker-compose.prod.yml "$EC2_USER@$EC2_HOST:~/Expense-Manager/"
+          ssh -i ~/.ssh/deploy_key "$EC2_USER@$EC2_HOST" "cd ~/Expense-Manager && export TAG=$TAG && docker compose -f docker-compose.prod.yml pull && docker compose -f docker-compose.prod.yml up -d && docker image prune -af --filter 'until=168h'"

@@ -16,7 +16,7 @@ services:
       retries: 10
 
   backend:
-    image: amshid02/expense-backend:v1
+    image: amshid02/expense-backend:${TAG:-latest}
     restart: unless-stopped
     environment:
       DB_HOST: db
@@ -29,7 +29,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: amshid02/expense-frontend:v1
+    image: amshid02/expense-frontend:${TAG:-latest}
     restart: unless-stopped
     ports:
       - "80:80"
