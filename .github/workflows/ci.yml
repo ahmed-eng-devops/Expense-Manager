@@ -10,6 +10,8 @@ env:
   REGISTRY: docker.io
   BACKEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/expense-backend
   FRONTEND_IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/expense-frontend
+  SONAR_PROJECT_KEY: ahmed-eng-devops_Expense-Manager
+  SONAR_ORGANIZATION: ahmed-eng-devops
 
 jobs:
   build-and-push:
@@ -19,14 +21,34 @@ jobs:
       packages: write
       security-events: write
     steps:
+      # =========================================================
+      # 1. Checkout source code (full history for Sonar & GitLeaks)
+      # =========================================================
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0          # Needed for SonarCloud & GitLeaks
 
+      # =========================================================
+      # 2. SonarCloud: Code Quality Scan (runs before builds)
+      # =========================================================
+      - name: SonarCloud Scan
+        uses: sonarsource/sonarcloud-github-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: .
+
+      # =========================================================
+      # 3. Set up Docker Buildx (required for multi‑platform builds)
+      # =========================================================
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # =========================================================
+      # 4. Log in to Docker Hub (only on push, not PRs)
+      # =========================================================
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
@@ -34,6 +56,9 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # =========================================================
+      # 5. Extract metadata (tags) for both images
+      # =========================================================
       - name: Extract metadata for Backend
         id: meta-backend
         uses: docker/metadata-action@v5
@@ -54,6 +79,9 @@ jobs:
             type=ref,event=branch
             type=raw,value=latest,enable={{is_default_branch}}
 
+      # =========================================================
+      # 6. Build & Push Backend Image
+      # =========================================================
       - name: Build and push Backend
         uses: docker/build-push-action@v5
         with:
@@ -74,18 +102,21 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      # ========== SECURITY: GITLEAKS ==========
+      # =========================================================
+      # 7. SECURITY: GITLEAKS (scans repo history)
+      # =========================================================
       - name: Run GitLeaks
         uses: gitleaks/gitleaks-action@v2
 
-      # ========== SECURITY: TRIVY ==========
+      # =========================================================
+      # 8. SECURITY: TRIVY (scans built images)
+      # =========================================================
       - name: Run Trivy on Backend
         if: github.event_name != 'pull_request'
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
-          scanners: 'vuln'
-          scan-ref: '${{ fromJSON(steps.meta-backend.outputs.json).tags[0] }}'
+          scan-ref: ${{ fromJSON(steps.meta-backend.outputs.json).tags[0] }}
           format: 'sarif'
           output: 'trivy-backend.sarif'
           severity: 'CRITICAL,HIGH'
@@ -96,13 +127,15 @@ jobs:
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
-          scanners: 'vuln'
-          scan-ref: '${{ fromJSON(steps.meta-frontend.outputs.json).tags[0] }}'
+          scan-ref: ${{ fromJSON(steps.meta-frontend.outputs.json).tags[0] }}
           format: 'sarif'
           output: 'trivy-frontend.sarif'
           severity: 'CRITICAL,HIGH'
           ignore-unfixed: true
 
+      # =========================================================
+      # 8. Upload Trivy results to GitHub Security tab
+      # =========================================================
       - name: Upload Trivy Backend Results
         if: github.event_name != 'pull_request'
         uses: github/codeql-action/upload-sarif@v3
