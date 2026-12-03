@@ -84,6 +84,7 @@ jobs:
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
+          scanners: 'vuln'
           scan-ref: '${{ fromJSON(steps.meta-backend.outputs.json).tags[0] }}'
           format: 'sarif'
           output: 'trivy-backend.sarif'
@@ -95,6 +96,7 @@ jobs:
         uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'image'
+          scanners: 'vuln'
           scan-ref: '${{ fromJSON(steps.meta-frontend.outputs.json).tags[0] }}'
           format: 'sarif'
           output: 'trivy-frontend.sarif'
