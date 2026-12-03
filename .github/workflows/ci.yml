@@ -21,64 +21,42 @@ jobs:
       packages: write
       security-events: write
     steps:
-      # =========================================================
-      # 1. Checkout source code (full history for Sonar & GitLeaks)
+      # -------------------------------------------------
+      # 1. Checkout source code (full history)
       # =========================================================
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 0   # needed for SonarCloud & GitLeaks
 
       # =========================================================
-      # 2. Set up Java 21 on runner (required by SonarScanner)
+      # 2. Set up Java 21 on the runner
       # =========================================================
       - name: Set up Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
 
-      # =========================================================
-      # 3. Verify Java version (debugging)
-      # =========================================================
-      - name: Verify Java version
-        run: |
-          echo "JAVA_HOME=$JAVA_HOME"
-          java -version
-
-      # =========================================================
-      # 4. Download SonarScanner CLI
-      # =========================================================
-      - name: Download SonarScanner CLI
-        run: |
-          wget -q https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-5.0.1.3006-linux.zip
-          unzip -q sonar-scanner-cli-5.0.1.3006-linux.zip
-
-      # =========================================================
-      # 5. SonarCloud: Code Quality Scan (runs before builds)
+      # -------------------------------------------------
+      # 3. SonarCloud Scan (no manual SonarScanner CLI)
       # =========================================================
       - name: SonarCloud Scan
+        uses: sonarsource/sonarcloud-github-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          JAVA_HOME: ${{ env.JAVA_HOME }}
-        run: |
-          ./sonar-scanner-5.0.1.3006-linux/bin/sonar-scanner \
-            -Dsonar.projectKey=${{ env.SONAR_PROJECT_KEY }} \
-            -Dsonar.organization=${{ env.SONAR_ORGANIZATION }} \
-            -Dsonar.sources=backend,frontend \
-            -Dsonar.sourceEncoding=UTF-8 \
-            -Dsonar.host.url=https://sonarcloud.io \
-            -Dsonar.token=${{ secrets.SONAR_TOKEN }}
+        with:
+          projectBaseDir: .
 
       # =========================================================
-      # 6. Set up Docker Buildx
+      # 3. Set up Docker Buildx
       # =========================================================
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
       # =========================================================
-      # 7. Log in to Docker Hub (only on push, not PRs)
+      # 5. Log in to Docker Hub (push only)
       # =========================================================
       - name: Log in to Docker Hub
         if: github.event_name != 'pull_request'
@@ -88,7 +66,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # =========================================================
-      # 8. Extract metadata (tags) for both images
+      # 5. Extract metadata (tags) for both images
       # =========================================================
       - name: Extract metadata for Backend
         id: meta-backend
@@ -111,7 +89,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       # =========================================================
-      # 9. Build & Push Backend Image
+      # 7. Build & Push Backend Image
       # =========================================================
       - name: Build and push Backend
         uses: docker/build-push-action@v5
@@ -140,7 +118,7 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
 
       # =========================================================
-      # 11. SECURITY: TRIVY (scans built images)
+      # 10. SECURITY: TRIVY (scans built images)
       # =========================================================
       - name: Run Trivy on Backend
         if: github.event_name != 'pull_request'
